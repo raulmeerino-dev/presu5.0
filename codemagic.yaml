@@ -1,0 +1,87 @@
+workflows:
+  ios-release:
+    name: iOS Release IPA
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      groups:
+        - secret
+      vars:
+        BUNDLE_ID: com.example.odontopresupuestoVoice
+        AI_INTERPRETER_API_URL: https://api.groq.com/openai/v1/chat/completions
+        AI_INTERPRETER_MODEL: llama-3.1-8b-instant
+    scripts:
+      - name: Clean previous build outputs
+        script: |
+          flutter clean
+          rm -rf ios/Pods ios/Podfile.lock
+      - name: Flutter pub get
+        script: |
+          flutter pub get
+      - name: Regenerate launcher icons
+        script: |
+          dart run flutter_launcher_icons
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install --repo-update
+          cd ..
+      - name: Validate AI key
+        script: |
+          if [ -z "$AI_INTERPRETER_API_KEY" ]; then
+            echo "AI_INTERPRETER_API_KEY not set. Building with parser fallback."
+          fi
+      - name: Build iOS release app (no codesign)
+        script: |
+          BUILD_NO="${BUILD_NUMBER:-1}"
+          flutter build ios --release --no-codesign \
+            --build-number="$BUILD_NO" \
+            --dart-define=AI_INTERPRETER_API_URL="$AI_INTERPRETER_API_URL" \
+            --dart-define=AI_INTERPRETER_API_KEY="$AI_INTERPRETER_API_KEY" \
+            --dart-define=AI_INTERPRETER_MODEL="$AI_INTERPRETER_MODEL"
+      - name: Package unsigned IPA for AltStore
+        script: |
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          PAYLOAD_PATH="build/ios/ipa/Payload"
+          IPA_PATH="build/ios/ipa/Runner-unsigned.ipa"
+
+          rm -rf "$PAYLOAD_PATH" "$IPA_PATH"
+          mkdir -p "$PAYLOAD_PATH"
+          cp -R "$APP_PATH" "$PAYLOAD_PATH/Runner.app"
+
+          cd build/ios/ipa
+          zip -r "$(basename "$IPA_PATH")" Payload
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  android-release:
+    name: Android Release
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      groups:
+        - secret
+      vars:
+        AI_INTERPRETER_API_URL: https://api.groq.com/openai/v1/chat/completions
+        AI_INTERPRETER_MODEL: llama-3.1-8b-instant
+    scripts:
+      - name: Flutter pub get
+        script: |
+          flutter pub get
+      - name: Build Android APK and AAB (release)
+        script: |
+          flutter build apk --release \
+            --dart-define=AI_INTERPRETER_API_URL="$AI_INTERPRETER_API_URL" \
+            --dart-define=AI_INTERPRETER_API_KEY="$AI_INTERPRETER_API_KEY" \
+            --dart-define=AI_INTERPRETER_MODEL="$AI_INTERPRETER_MODEL"
+
+          flutter build appbundle --release \
+            --dart-define=AI_INTERPRETER_API_URL="$AI_INTERPRETER_API_URL" \
+            --dart-define=AI_INTERPRETER_API_KEY="$AI_INTERPRETER_API_KEY" \
+            --dart-define=AI_INTERPRETER_MODEL="$AI_INTERPRETER_MODEL"
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+      - build/app/outputs/bundle/release/*.aab
